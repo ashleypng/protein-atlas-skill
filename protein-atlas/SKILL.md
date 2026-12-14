@@ -51,13 +51,13 @@ Not from Weiss et al.: Tiannan Guo's ProteinTalks-DB (43 normal tissues, 25 canc
 5. **Intensities are linear and comparable within one data set only.** Compare a protein across cell types, or rank proteins within a cell type; never compare DVP intensities with bulk-tissue intensities or with Guo's data directly.
 6. **Two name levels for DVP.** `dvp_cell_type` (used by `profile` and `enriched`) has 27 cell types; `dvp_cell_type_group_data` (used by `compare cell` and `careful.py`) has 24 groups, e.g. "alveolar cells type 1" and "type 2" are the group "alveolar cell types"; CD4 and CD8 T cells are "t-cells".
 7. **Units:** nTPM (bulk RNA), nCPM (single-cell RNA), pg/L (blood). Tissue names are lower case in MS and RNA tables and capitalized in the IHC table; join on `lower()`.
-   **Antibody against bulk MS:** join through the view `ihc_ms_tissue(ihc_tissue, ms_tissue)`, which `hpa.py` creates on every connection. It maps the IHC tissue "Small intestine" to both ileum and jejunum, as Weiss et al. do, so 18 IHC tissues cover 19 MS tissues; blood vessel has no IHC counterpart. A plain name join finds only 17. Pairs through the view count a Small intestine staining call twice (ileum and jejunum): 26,230 of 248,999 pairs on HPA 26.0; `compare ihc --per-ihc-tissue` counts each once.
+   **Antibody against bulk MS:** join through the view `ihc_ms_tissue(ihc_tissue, ms_tissue)`, which `hpa.py` creates on every connection. It maps the IHC tissue "Small intestine" to both ileum and jejunum, as Weiss et al. do, so 18 IHC tissues cover 19 MS tissues; blood vessel has no IHC counterpart. A plain name join finds only 17. Pairs through the view count each Small intestine staining call twice (ileum and jejunum): on HPA 26.0, 13,115 calls give 26,230 of the 248,999 pairs; `compare ihc --per-ihc-tissue` counts each once (235,884 pairs; shares move by at most 0.6 points).
 8. **State the atlas version** (`hpa.py info`) and cite the atlas plus Weiss et al. for the MS data. When comparing with the paper, say that it used HPA 25.1.
 9. Start a new analysis on ten known proteins (ALB, GFAP, ZP3, GCG, PADI6, …) before any genome-wide query.
 
 ## Reference results (HPA 26.0, 11-Nov-2026; reproduce with `compare`)
-Protein versus RNA, Spearman (average ranks for ties since 1.0.2; the 1.0.1 numbers agree to 0.01), pairs where the protein was detected:
-- Cell types, across genes: 0.07 (glomeruli) to 0.34 (hepatocytes).
+Protein versus RNA, Spearman with average ranks for ties (since 1.0.2; 1.0.1 used minimum ranks, which differ by at most 0.004 here), pairs where the protein was detected:
+- Cell types, across genes: 0.08 (glomeruli; 0.07 in 1.0.1) to 0.34 (hepatocytes).
 - Cell types, across cell types within a gene: median 0.25 (7,850 genes); 44% of genes below 0.2.
 - Bulk tissues, across genes: 0.28 (colon) to 0.42 (liver); within a gene: median 0.30 (6,361 genes).
 - Bulk ileum and jejunum have no RNA counterpart in the consensus table (it has small intestine and duodenum).
