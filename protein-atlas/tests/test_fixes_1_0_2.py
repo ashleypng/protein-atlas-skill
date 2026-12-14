@@ -142,3 +142,13 @@ def test_spearman_uses_average_ranks_for_ties():
     d.executemany("insert into t values ('a', ?, ?)", list(zip(p, r)))
     rho = d.execute(f"select rho from ({hpa._spearman(d, 'select * from t', 'g', 'p', 'r', 1)})").fetchone()[0]
     assert rho == pytest.approx(_pearson(_avg_ranks(p), _avg_ranks(r)), abs=1e-12)
+
+
+def test_spearman_leaves_out_undefined_rho():
+    """A gene whose RNA is constant has no defined rho; it must not be counted (1.0.3)."""
+    d = duckdb.connect()
+    d.execute("create table t (g varchar, p double, r double)")
+    d.executemany("insert into t values (?, ?, ?)",
+                  [("ok", 1, 1), ("ok", 2, 3), ("ok", 3, 2), ("flat", 1, 5), ("flat", 2, 5), ("flat", 3, 5)])
+    rows = d.execute(hpa._spearman(d, "select * from t", "g", "p", "r", 3)).fetchall()
+    assert [r[0] for r in rows] == ["ok"]

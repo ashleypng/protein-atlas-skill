@@ -25,7 +25,7 @@ uv run hpa_snapshot.py                   # rebuild for a new atlas release (abou
 
 If the snapshot is missing, run `hpa_snapshot.py` first. For one gene's full current entry or image links, fetch `https://www.proteinatlas.org/<ENSG>.json` (136 summary fields; the MS values themselves are only in the tables).
 
-Skill version 1.0.2 (14-Dec-2026, fork of MannLabs 1.0.1): neutral voice; HPA_ROOT in the snapshot script; partial snapshots not made current; shared-peptide families labelled; average-rank Spearman; Small intestine double count reported (`--per-ihc-tissue`).
+Skill version 1.0.3 (14-Dec-2026, fork of MannLabs 1.0.1). 1.0.3: `compare` leaves out genes whose rho is undefined (constant protein or RNA). 1.0.2: neutral voice; HPA_ROOT in the snapshot script; partial snapshots not made current; shared-peptide families labelled; average-rank Spearman; Small intestine double count reported (`--per-ihc-tissue`).
 
 ## The Weiss et al. MS data in the atlas
 Entered in HPA 25.1 (25-May-2026). Source: Weiss C et al., "A cell type-resolved proteomic atlas of the human body" (bioRxiv, May 2026). One healthy female donor.
@@ -58,13 +58,13 @@ Not from Weiss et al.: Tiannan Guo's ProteinTalks-DB (43 normal tissues, 25 canc
 ## Reference results (HPA 26.0, 11-Nov-2026; reproduce with `compare`)
 Protein versus RNA, Spearman with average ranks for ties (since 1.0.2; 1.0.1 used minimum ranks, which differ by at most 0.004 here), pairs where the protein was detected:
 - Cell types, across genes: 0.08 (glomeruli; 0.07 in 1.0.1) to 0.34 (hepatocytes).
-- Cell types, across cell types within a gene: median 0.25 (7,850 genes); 44% of genes below 0.2.
-- Bulk tissues, across genes: 0.28 (colon) to 0.42 (liver); within a gene: median 0.30 (6,361 genes).
+- Cell types, across cell types within a gene: median 0.25 (7,830 genes with a defined rho; 1.0.1 and 1.0.2 printed 7,850); 44% of genes below 0.2.
+- Bulk tissues, across genes: 0.28 (colon) to 0.42 (liver); within a gene: median 0.30 (6,357 genes; 6,361 before 1.0.3).
 - Bulk ileum and jejunum have no RNA counterpart in the consensus table (it has small intestine and duodenum).
 
 Antibody against bulk MS (`compare ihc`; 18 IHC tissues, 19 MS tissues, 248,999 gene and tissue pairs; HPA 26.0, 28-Nov-2026), share of pairs detected at High / Medium / Low / no staining: Enhanced 78 / 69 / 57 / 28%; Supported 68 / 64 / 62 / 30%; Approved 49 / 47 / 42 / 29%; Uncertain 33 / 31 / 29 / 27%.
 
-RNA and protein peak in the same cell type for 24% of detected genes. Secreted proteins that accumulate away from their RNA after blood correction: small filtered proteins in proximal tubules (CFD, RNASE2, LYZ, RNASE6), adiponectin in cardiomyocytes, liver-made proteins in vascular smooth muscle (LECT2, APCS, ANG, AMBP).
+RNA and protein peak in the same cell type group for 23% of genes (the group with the highest MS intensity vs the highest matched nCPM, each over all 24 groups; 13,416 genes with protein detected and any RNA; 24% if RNA must reach 20 nCPM; HPA 26.0). Secreted proteins that accumulate away from their RNA after blood correction: small filtered proteins in proximal tubules (CFD, RNASE2, LYZ, RNASE6), adiponectin in cardiomyocytes, liver-made proteins in vascular smooth muscle (LECT2, APCS, ANG, AMBP).
 
 ## Open points
 - A download or API for the Westlake data and for AtlasAI (launched in 26.0).

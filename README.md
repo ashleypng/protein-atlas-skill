@@ -42,6 +42,7 @@ uv run --python 3.12 --with duckdb --with pytest pytest protein-atlas/tests -q
 
 ## Changes
 
+- **1.0.3** (14-Dec-2026, this fork). `compare` no longer counts genes whose within-gene rho is undefined (constant protein or RNA ranks): on HPA 26.0 the gene counts are 7,830 and 6,357, not 7,850 and 6,361; medians unchanged at two decimals. `SKILL.md` states the gene filter behind the 23% RNA-protein peak figure. Test added.
 - **1.0.2** (14-Dec-2026, this fork). `hpa_snapshot.py` reads `HPA_ROOT` like `hpa.py`; if any table fails it leaves `CURRENT` unchanged and exits with status 1. `hpa.py gene` and `profile` label shared-peptide families (actins, histones, ubiquitin, calmodulin, metallothioneins, some tubulins) as excluded, not absent. `compare` uses average ranks for ties, as scipy does (per-group values move by at most 0.004 on HPA 26.0; glomeruli now shows 0.08, oocytes 0.27). `compare ihc` reports the Small intestine double count and has `--per-ihc-tissue`. `enriched` explains cell type groups versus cell types. The skill text attributes the MS data to Weiss et al. instead of "our data". Tests for each change.
 - **1.0.1** (28-Nov-2026). `hpa.py info` notes that Weiss et al. analyzed HPA 25.1, so numbers from a newer snapshot can differ from the paper. The antibody (IHC) tissue "Small intestine" now maps to both ileum and jejunum of the bulk MS proteome, as in the paper: 18 IHC tissues cover 19 MS tissues (view `ihc_ms_tissue`, new command `hpa.py compare ihc`, test in `protein-atlas/tests`).
 - **1.0.0** (26-Nov-2026). First public version.

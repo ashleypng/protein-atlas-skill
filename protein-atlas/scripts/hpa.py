@@ -235,13 +235,18 @@ def _avg_rank(by: str, v: str) -> str:
 
 
 def _spearman(db, src: str, by: str, x: str, y: str, min_n: int) -> str:
-    """Spearman = Pearson correlation of average ranks, computed per group in SQL."""
+    """Spearman = Pearson correlation of average ranks, computed per group in SQL.
+
+    Groups where rho is undefined (all x or all y tied, so corr() returns NaN) are left out:
+    DuckDB counts NaN as not null and sorts it above every number, so keeping them would
+    inflate the gene counts and nudge medians and quantiles."""
     return f"""
         with r as (select {by} as k,
                           {_avg_rank(by, x)} as rx,
                           {_avg_rank(by, y)} as ry
-                   from ({src}))
-        select k, count(*) as n, corr(rx, ry) as rho from r group by k having count(*) >= {min_n}"""
+                   from ({src})),
+             c as (select k, count(*) as n, corr(rx, ry) as rho from r group by k having count(*) >= {min_n})
+        select * from c where rho is not null and not isnan(rho)"""
 
 
 def cmd_compare_ihc(db, per_ihc_tissue: bool = False) -> None:
