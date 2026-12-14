@@ -8,18 +8,21 @@
   uv run hpa.py gene ALB                      # summary across all evidence types
   uv run hpa.py profile ZP3 --data dvp        # dvp | ms_tissue | rna_tissue | rna_cell | ihc
   uv run hpa.py enriched oocytes --data dvp   # proteins highest in one cell type / tissue
-  uv run hpa.py compare cell                  # our MS vs matched single-cell RNA
-  uv run hpa.py compare tissue                # our bulk MS vs RNA tissue consensus
-  uv run hpa.py compare ihc                   # antibody staining vs our bulk MS (18 IHC -> 19 MS tissues)
+  uv run hpa.py compare cell                  # Weiss et al. DVP MS vs matched single-cell RNA
+  uv run hpa.py compare tissue                # Weiss et al. bulk MS vs RNA tissue consensus
+  uv run hpa.py compare ihc                   # antibody staining vs bulk MS (18 IHC -> 19 MS tissues)
+  uv run hpa.py compare ihc --per-ihc-tissue  # same, each gene and IHC tissue counted once
   uv run hpa.py sql "select ... from dvp_cell_type ..."
 
 Genes are given as symbol or ENSG id. Intensities are MS intensities as the atlas
-publishes them (linear scale); missing means not detected, not absent.
+publishes them (linear scale); missing means not detected, not absent. The MS data
+(DVP cell types, bulk tissues) are from Weiss et al. (Mann lab), in the atlas since 25.1.
 """
 from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -44,6 +47,39 @@ IHC_TO_MS = {"small intestine": ("ileum", "jejunum")}
 # Version of the atlas that Weiss et al. analyzed; the snapshot is usually newer.
 PAPER_HPA_VERSION = "25.1"
 
+# Protein groups that map to more than one gene were left out of the MS tables (Weiss et al.),
+# so these families show no MS value although the proteins are abundant. Checked on HPA 26.0:
+# 4 actins, 57 histones, UBB/UBC/UBA52, CALM1-3, 10 metallothioneins, TUBA3C/TUBA3D.
+SHARED_PEPTIDE_FAMILIES = {
+    "actin": r"ACT(B|G1|G2|A1|A2|C1)",
+    "histone": r"H1-[0-9A-Z]+|H2A[A-Z0-9-]*|H2B[A-Z0-9-]*|H3[A-Z0-9-]*|H4[A-Z0-9-]*|MACROH2A[0-9]",
+    "ubiquitin": r"UBB|UBC|UBA52|RPS27A",
+    "calmodulin": r"CALM[1-3]",
+    "metallothionein": r"MT1[A-Z]*|MT2A|MT3|MT4",
+    "tubulin": r"TUB[AB][0-9A-Z]*",
+}
+
+
+def shared_peptide_family(symbol: str) -> str | None:
+    """Name of the shared-peptide family a gene symbol belongs to, or None."""
+    for fam, pat in SHARED_PEPTIDE_FAMILIES.items():
+        if re.fullmatch(pat, symbol.upper()):
+            return fam
+    return None
+
+
+def exclusion_note(db, g: str, symbol: str) -> str | None:
+    """Warning text if a gene of a shared-peptide family has no MS value in any MS table."""
+    fam = shared_peptide_family(symbol)
+    if fam is None:
+        return None
+    n = db.execute('select (select count(Intensity) from dvp_cell_type where Gene = ?) + '
+                   '(select count(Intensity) from ms_tissue where Gene = ?)', [g, g]).fetchone()[0]
+    if n:
+        return None
+    return (f"Note: {symbol} ({fam} family) has no MS value because protein groups shared by several "
+            "genes were excluded. Report it as 'excluded as not gene-resolved', not as absent.")
+
 
 def add_ihc_ms_view(db: duckdb.DuckDBPyConnection) -> None:
     """Temporary view ihc_ms_tissue(ihc_tissue, ms_tissue): use it to join normal_ihc_data with ms_tissue."""
@@ -60,6 +96,8 @@ def add_ihc_ms_view(db: duckdb.DuckDBPyConnection) -> None:
 
 
 def connect() -> duckdb.DuckDBPyConnection:
+    if not (ROOT / "CURRENT").exists():
+        sys.exit(f"No snapshot under {ROOT}. Run hpa_snapshot.py first (it uses $HPA_ROOT too).")
     cur = (ROOT / "CURRENT").read_text().strip()
     db = duckdb.connect(str(ROOT / cur / "hpa.duckdb"), read_only=True)
     add_ihc_ms_view(db)
@@ -120,10 +158,13 @@ def cmd_gene(db, a) -> None:
                 "Blood concentration - Conc. blood IM [pg/L]" as blood_immunoassay_pg_L,
                 "Blood concentration - Conc. blood MS [pg/L]" as blood_ms_pg_L
                 from proteinatlas where Ensembl = ?""", [g], f"{name} ({g}) — atlas summary")
+    note = exclusion_note(db, g, name)
+    if note:
+        print("\n" + note)
     for key, top in (("dvp", 8), ("ms_tissue", 8), ("rna_tissue", 5), ("rna_cell", 5)):
         t, col, val, unit = SETS[key]
         n, k = db.execute(f'select count(*), count("{val}") from "{t}" where Gene = ?', [g]).fetchone()
-        src = " (Mann lab, Weiss et al.)" if key in ("dvp", "ms_tissue") else ""
+        src = " (Weiss et al., Mann lab)" if key in ("dvp", "ms_tissue") else ""
         show(db, f'select "{col}", "{val}" as "{unit}" from "{t}" where Gene = ? and "{val}" is not null '
                  f'order by "{val}" desc limit {top}', [g], f"{key}{src}: detected in {k} of {n}; top {top}")
     # Readthrough and fusion genes can carry the protein's MS signal (insulin sits under INS-IGF2).
@@ -152,11 +193,22 @@ def cmd_profile(db, a) -> None:
     show(db, f"""select "{col}", "{val}" as "{unit}",
                  round(100 * "{val}" / sum("{val}") over (), 1) as pct_of_total
                  from "{t}" where Gene = ? order by "{val}" desc nulls last""", [g], f"{name}: {a.data}")
+    if a.data in ("dvp", "ms_tissue"):
+        note = exclusion_note(db, g, name)
+        if note:
+            print("\n" + note)
 
 
 def cmd_enriched(db, a) -> None:
     t, col, val, unit = SETS[a.data]
     hit = db.execute(f'select distinct "{col}" from "{t}" where lower("{col}") = lower(?)', [a.where]).fetchall()
+    if not hit and a.data == "dvp":
+        # compare cell and careful.py work on the 24 cell type groups; this table has the 27 cell types.
+        members = [r[0] for r in db.execute('select "Cell type name" from dvp_cell_types '
+                                            'where lower("Cell type group") = lower(?) order by 1', [a.where]).fetchall()]
+        if members:
+            sys.exit(f"'{a.where}' is a cell type group (the level used by 'compare cell' and careful.py). "
+                     f"enriched --data dvp works on cell types; use one of: {', '.join(members)}")
     if not hit:
         opts = ", ".join(r[0] for r in db.execute(f'select distinct "{col}" from "{t}" order by 1').fetchall())
         sys.exit(f"'{a.where}' not in {a.data}. Options: {opts}")
@@ -176,30 +228,52 @@ def cmd_enriched(db, a) -> None:
          f"{a.data}: highest in {hit[0][0]} (at least {a.fold}x the next; rows with best_elsewhere 0 are exclusive)")
 
 
+def _avg_rank(by: str, v: str) -> str:
+    """Average rank of v within each group (ties share the mean of their ranks, as in scipy)."""
+    return (f"(rank() over (partition by {by} order by {v}) + count(*) over (partition by {by}) + 1 "
+            f"- rank() over (partition by {by} order by {v} desc)) / 2.0")
+
+
 def _spearman(db, src: str, by: str, x: str, y: str, min_n: int) -> str:
-    """Spearman = Pearson correlation of ranks, computed per group in SQL."""
+    """Spearman = Pearson correlation of average ranks, computed per group in SQL."""
     return f"""
         with r as (select {by} as k,
-                          rank() over (partition by {by} order by {x}) as rx,
-                          rank() over (partition by {by} order by {y}) as ry
+                          {_avg_rank(by, x)} as rx,
+                          {_avg_rank(by, y)} as ry
                    from ({src}))
         select k, count(*) as n, corr(rx, ry) as rho from r group by k having count(*) >= {min_n}"""
 
 
-def cmd_compare_ihc(db) -> None:
-    """Antibody staining against bulk MS detection, per reliability and staining level."""
+def cmd_compare_ihc(db, per_ihc_tissue: bool = False) -> None:
+    """Antibody staining against bulk MS detection, per reliability and staining level.
+
+    By default each gene is paired with every MS tissue its IHC tissue maps to, as Weiss et al.
+    do, so "Small intestine" pairs count twice (ileum and jejunum). With per_ihc_tissue, each
+    gene and IHC tissue counts once, as detected if bulk MS detects it in any mapped MS tissue.
+    """
     show(db, """select m.Tissue as ms_tissue, coalesce(string_agg(v.ihc_tissue, ', '), '(no IHC tissue)') as ihc_tissue
                 from ms_tissue_tissues m left join ihc_ms_tissue v on v.ms_tissue = m.Tissue
                 group by 1 order by (count(v.ihc_tissue) = 0) desc, 1""", title="Tissue matching (ihc_ms_tissue)")
     n_ihc, n_ms = db.execute("select count(distinct ihc_tissue), count(distinct ms_tissue) from ihc_ms_tissue").fetchone()
     print(f"\n{n_ihc} IHC tissues matched to {n_ms} MS tissues.")
-    # Staining level per gene and IHC tissue = strongest call in any cell type of that tissue.
-    show(db, """with ihc as (select Gene, lower(Tissue) as t, any_value(Reliability) as rel,
+    ihc = """with ihc as (select Gene, lower(Tissue) as t, any_value(Reliability) as rel,
                         max(case Level when 'High' then 3 when 'Medium' then 2 when 'Low' then 1 else 0 end) as lvl
                         from normal_ihc_data group by 1, 2),
-                j as (select i.rel, i.lvl, m.Intensity from ihc i
-                      join ihc_ms_tissue v on v.ihc_tissue = i.t
-                      join ms_tissue m on m.Gene = i.Gene and m.Tissue = v.ms_tissue)
+             pairs as (select i.Gene, i.t, i.rel, i.lvl, m.Tissue as ms_t, m.Intensity from ihc i
+                       join ihc_ms_tissue v on v.ihc_tissue = i.t
+                       join ms_tissue m on m.Gene = i.Gene and m.Tissue = v.ms_tissue)"""
+    n_all, n_once = db.execute(ihc + " select count(*), count(distinct (Gene, t)) from pairs").fetchone()
+    if per_ihc_tissue:
+        print(f"Counting each gene and IHC tissue once: {n_once:,} pairs "
+              f"({n_all - n_once:,} fewer than the default, which pairs Small intestine with ileum and jejunum).")
+        j = """, j as (select any_value(rel) as rel, any_value(lvl) as lvl,
+                          max(Intensity) as Intensity from pairs group by Gene, t)"""
+    else:
+        print(f"{n_all:,} gene and MS tissue pairs; {n_all - n_once:,} of them repeat a Small intestine "
+              "staining call (once for ileum, once for jejunum). --per-ihc-tissue counts each once.")
+        j = ", j as (select rel, lvl, Intensity from pairs)"
+    # Staining level per gene and IHC tissue = strongest call in any cell type of that tissue.
+    show(db, ihc + j + """
                 select rel as reliability,
                        case lvl when 3 then 'High' when 2 then 'Medium' when 1 then 'Low' else 'Not detected' end as ihc_level,
                        count(*) as pairs, round(100.0 * count(Intensity) / count(*), 1) as pct_ms_detected
@@ -210,12 +284,12 @@ def cmd_compare_ihc(db) -> None:
 
 def cmd_compare(db, a) -> None:
     if a.level == "ihc":
-        cmd_compare_ihc(db)
+        cmd_compare_ihc(db, a.per_ihc_tissue)
         return
     if a.level == "cell":
         src = ('select Gene, "Cell type name" as w, Intensity as p, "Matched nCPM" as r '
                'from dvp_cell_type_group_data where Intensity is not null and "Matched nCPM" is not null')
-        label = "DVP cell type groups (MS intensity) vs matched single-cell RNA (nCPM)"
+        label = "DVP cell type groups (MS intensity; 24 groups, not the 27 cell types) vs matched single-cell RNA (nCPM)"
     else:
         src = ('select m.Gene, m.Tissue as w, m.Intensity as p, r.nTPM as r from ms_tissue m '
                'join rna_tissue_consensus r on r.Gene = m.Gene and lower(r.Tissue) = lower(m.Tissue) '
@@ -248,6 +322,7 @@ def main() -> None:
     p = sub.add_parser("enriched"); p.add_argument("where"); p.add_argument("--data", default="dvp", choices=list(SETS))
     p.add_argument("--fold", type=float, default=5.0); p.add_argument("--top", type=int, default=30)
     p = sub.add_parser("compare"); p.add_argument("level", choices=["cell", "tissue", "ihc"]); p.add_argument("--min-n", type=int, default=8)
+    p.add_argument("--per-ihc-tissue", action="store_true", help="compare ihc: count each gene and IHC tissue once")
     p = sub.add_parser("sql"); p.add_argument("query")
     a = ap.parse_args()
     db = connect()

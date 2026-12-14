@@ -28,7 +28,7 @@ Note the two naming traps: in `proteinatlas` the symbol column is `Gene` and the
 
 ## Example queries
 
-Secreted to blood and highest in hepatocytes in our data:
+Secreted to blood and highest in hepatocytes in the Weiss et al. DVP data:
 ```sql
 select d."Gene name", d.Intensity, p."Blood concentration - Conc. blood MS [pg/L]" as blood_pg_L
 from dvp_cell_type d join proteinatlas p on p.Ensembl = d.Gene
@@ -36,7 +36,7 @@ where d."Cell type" = 'hepatocytes' and p."Secretome location" = 'Secreted to bl
 order by d.Intensity desc limit 30;
 ```
 
-Antibody says High, our MS says not detected, in the same tissue (candidates for antibody problems or MS blind spots). Join through `ihc_ms_tissue` (a view `hpa.py` creates; IHC "Small intestine" maps to ileum and jejunum, 18 IHC tissues to 19 MS tissues):
+Antibody says High, bulk MS says not detected, in the same tissue (candidates for antibody problems or MS blind spots). Join through `ihc_ms_tissue` (a view `hpa.py` creates; IHC "Small intestine" maps to ileum and jejunum, 18 IHC tissues to 19 MS tissues):
 ```sql
 select i."Gene name", i.Tissue, v.ms_tissue, i."Cell type", i.Reliability
 from normal_ihc_data i

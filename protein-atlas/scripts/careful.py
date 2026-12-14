@@ -2,7 +2,9 @@
 # requires-python = ">=3.11"
 # dependencies = ["duckdb>=1.0"]
 # ///
-"""Careful RNA/protein mismatch analysis and gene-mapping screen on the HPA snapshot (our DVP data)."""
+"""Careful RNA/protein mismatch analysis and gene-mapping screen on the HPA snapshot (Weiss et al. DVP data).
+
+Works on the 24 cell type groups of dvp_cell_type_group_data, not the 27 cell types."""
 import duckdb, os, time
 ROOT = os.path.expanduser(os.environ.get('HPA_ROOT', '~/LocalData/protein_atlas'))
 db = duckdb.connect(os.path.join(ROOT, open(os.path.join(ROOT, 'CURRENT')).read().strip(), 'hpa.duckdb'), read_only=True)
@@ -77,7 +79,7 @@ show("Readthrough genes with MS signal, and their parent genes",
         select parts.g readthrough, n_rt, parts.part parent, par.n_par parent_detected_in, round(rna.rmax) parent_rna_max,
                case when par.n_par = 0 and rna.rmax >= 20 then 'CHECK: parent has RNA but no protein' when par.n_par = 0 then 'parent silent' else 'parent also detected' end verdict
         from parts join par on par.s = parts.part left join rna on rna.s = parts.part order by (par.n_par = 0) desc, rna.rmax desc""", 60)
-show("Genes in our MS tables that are not protein-coding genes in the atlas summary", "select count(distinct d.Gene) from dvp_cell_type d left join proteinatlas p on p.Ensembl = d.Gene where p.Ensembl is null")
+show("Genes in the MS tables that are not protein-coding genes in the atlas summary", "select count(distinct d.Gene) from dvp_cell_type d left join proteinatlas p on p.Ensembl = d.Gene where p.Ensembl is null")
 show("Very high RNA in a matched cell type, never detected by MS anywhere (DVP or bulk): top 60",
      """with nd as (select Gene from dvp_cell_type group by 1 having count(Intensity) = 0),
         nb as (select Gene from ms_tissue group by 1 having count(Intensity) = 0)

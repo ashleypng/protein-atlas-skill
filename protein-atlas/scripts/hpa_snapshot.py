@@ -6,15 +6,21 @@
 
 Usage:  uv run hpa_snapshot.py [--version 26.0] [--root ~/LocalData/protein_atlas]
 
+The default root is $HPA_ROOT if set (the same variable hpa.py reads), else
+~/LocalData/protein_atlas.
+
 Each table is stored under the name of its download file. A `_meta` table
 records the atlas version, the download time, and the row count per table.
 Re-running skips files that are already downloaded (use --refresh to force).
+If any table fails, the snapshot is not made current (CURRENT is left as it was)
+and the script exits with status 1; run it again to fetch only what is missing.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import io
+import os
 import re
 import urllib.request
 import zipfile
@@ -25,7 +31,7 @@ import duckdb
 BASE = "https://www.proteinatlas.org/download"
 UA = {"User-Agent": "Mozilla/5.0 (protein-atlas-skill)"}
 
-# name -> path below BASE.  Our own data first (Weiss et al., HPA 25.1).
+# name -> path below BASE.  Weiss et al. MS data first (Mann lab, in the atlas since 25.1).
 TABLES = {
     # Mann lab, cell type-resolved (DVP)
     "dvp_cell_type": "tsv/dvp_cell_type.tsv.zip",
@@ -55,6 +61,11 @@ TABLES = {
 }
 
 
+def default_root() -> str:
+    """Snapshot root: $HPA_ROOT if set, as in hpa.py, else ~/LocalData/protein_atlas."""
+    return os.environ.get("HPA_ROOT") or "~/LocalData/protein_atlas"
+
+
 def live_version() -> str:
     req = urllib.request.Request("https://www.proteinatlas.org/about/releases", headers=UA)
     html = urllib.request.urlopen(req, timeout=60).read(400_000).decode("utf8", "ignore")
@@ -80,7 +91,7 @@ def fetch(name: str, rel: str, raw: Path, refresh: bool) -> Path:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", default=None, help="atlas version label; default: read from the website")
-    ap.add_argument("--root", default="~/LocalData/protein_atlas")
+    ap.add_argument("--root", default=default_root(), help="default: $HPA_ROOT, else ~/LocalData/protein_atlas")
     ap.add_argument("--refresh", action="store_true")
     a = ap.parse_args()
 
@@ -92,11 +103,13 @@ def main() -> None:
     db.execute("create or replace table _meta(tbl varchar, n_rows bigint, n_cols int, "
                "source varchar, hpa_version varchar, downloaded timestamp)")
     now = dt.datetime.now()
+    failed: list[str] = []
     for name, rel in TABLES.items():
         try:
             tsv = fetch(name, rel, raw, a.refresh)
         except Exception as e:  # keep going; report at the end
             print(f"FAILED  {name}: {e}")
+            failed.append(name)
             continue
         # DuckDB types the numeric columns; empty cells become NULL.
         # Only the per-gene table quotes its fields; elsewhere a stray quote must stay literal.
@@ -110,6 +123,10 @@ def main() -> None:
         db.execute("insert into _meta values (?,?,?,?,?,?)", [name, n, ncol, f"{BASE}/{rel}", version, now])
         print(f"{name:42s} {n:>10,d} rows {ncol:>4d} cols{flag}")
     db.close()
+    if failed:
+        # A partial snapshot must not become the one hpa.py reads.
+        raise SystemExit(f"\n{len(failed)} of {len(TABLES)} tables failed: {', '.join(failed)}.\n"
+                         f"CURRENT was not changed. Run the command again; downloaded tables are kept.")
     (Path(a.root).expanduser() / "CURRENT").write_text(f"v{version}\n")
     print(f"\nSnapshot: {out / 'hpa.duckdb'}  (HPA {version})")
 
